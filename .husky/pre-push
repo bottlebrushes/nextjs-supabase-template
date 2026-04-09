@@ -1,0 +1,63 @@
+#!/bin/sh
+
+echo "🚀 Running pre-push checks..."
+
+# Block direct pushes to main — only staging should merge into main
+while read local_ref local_sha remote_ref remote_sha; do
+    if echo "$remote_ref" | grep -q "refs/heads/main"; then
+        current_branch=$(git symbolic-ref --short HEAD 2>/dev/null)
+        if [ "$current_branch" != "staging" ]; then
+            echo ""
+            echo "❌ BLOCKED: Cannot push directly to main from '$current_branch'"
+            echo "   Flow: feature branch → staging → main"
+            echo "   Push to staging first, then merge staging into main."
+            echo ""
+            exit 1
+        fi
+    fi
+done
+
+# Check for stale remote branches (2+ days inactive)
+echo "🔍 Checking for stale branches..."
+STALE_DAYS=2
+CUTOFF=$(date -u -v-${STALE_DAYS}d +%s 2>/dev/null || date -u -d "$STALE_DAYS days ago" +%s)
+STALE_COUNT=0
+STALE_LIST=""
+
+for branch in $(git branch -r --format='%(refname:short)' | grep -v 'origin/HEAD' | grep -v 'origin/main$' | grep -v 'origin/staging$' | grep -v 'origin/dev$'); do
+    LAST_COMMIT_DATE=$(git log -1 --format='%ct' "$branch" 2>/dev/null || echo "0")
+    if [ "$LAST_COMMIT_DATE" -lt "$CUTOFF" ]; then
+        BRANCH_NAME="${branch#origin/}"
+        LAST_DATE=$(git log -1 --format='%ci' "$branch" 2>/dev/null | cut -d' ' -f1)
+        LAST_MSG=$(git log -1 --format='%s' "$branch" 2>/dev/null | head -c 60)
+        AHEAD=$(git rev-list --count "origin/staging..$branch" 2>/dev/null || echo "0")
+        if [ "$AHEAD" -gt "0" ]; then
+            STATUS="$AHEAD unmerged"
+        else
+            STATUS="merged"
+        fi
+        STALE_LIST="${STALE_LIST}  ⚠️  ${BRANCH_NAME} (${LAST_DATE}, ${STATUS}) — ${LAST_MSG}\n"
+        STALE_COUNT=$((STALE_COUNT + 1))
+    fi
+done
+
+if [ "$STALE_COUNT" -gt 0 ]; then
+    echo ""
+    echo "=========================================="
+    echo "⚠️  STALE BRANCH WARNING: $STALE_COUNT branch(es) with no activity in ${STALE_DAYS}+ days"
+    echo "=========================================="
+    printf "$STALE_LIST"
+    echo "=========================================="
+    echo "IMPORTANT: Report this warning to the user."
+    echo "Cleanup: git push origin --delete <branch>"
+    echo "=========================================="
+    echo ""
+fi
+
+# Run the full pre-deploy script
+echo "Running deployment checks..."
+./scripts/pre-deploy.sh || {
+    echo "❌ Pre-deployment checks failed. Please fix issues before pushing."
+    echo "💡 Tip: You can bypass this check with 'git push --no-verify' but use cautiously!"
+    exit 1
+}

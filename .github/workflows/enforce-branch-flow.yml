@@ -1,0 +1,32 @@
+name: Enforce Branch Flow
+
+on:
+  pull_request:
+    branches: [main, staging]
+
+jobs:
+  check-source-branch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify branch flow
+        run: |
+          TARGET="${{ github.base_ref }}"
+          HEAD="${{ github.head_ref }}"
+
+          if [[ "$TARGET" == "main" ]]; then
+            if [[ "$HEAD" != "staging" ]]; then
+              echo "❌ PRs to main must come from staging."
+              echo "   Got: $HEAD"
+              echo "   Flow: dev → staging → main"
+              exit 1
+            fi
+          elif [[ "$TARGET" == "staging" ]]; then
+            if [[ "$HEAD" != "dev" && ! "$HEAD" =~ ^release/ ]]; then
+              echo "❌ PRs to staging must come from dev or a release/* branch."
+              echo "   Got: $HEAD"
+              echo "   Flow: feature → dev → staging → main"
+              exit 1
+            fi
+          fi
+
+          echo "✅ PR from '$HEAD' → '$TARGET'. Approved."

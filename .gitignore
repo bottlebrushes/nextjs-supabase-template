@@ -1,0 +1,46 @@
+# dependencies
+/node_modules
+/scripts/node_modules
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# env files
+.env*
+!.env.local.example
+
+# vercel
+.vercel
+
+# macOS
+.DS_Store
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+# tests
+__tests__/
+
+# database backups
+supabase/backups/
+.grepai/
+.serena/
+
+# QA agent reports
+qa-reports/
+
+# context (workspace-specific)
+.context/browser-data/
+.context/screenshots/
+.context/browser-last-url.txt

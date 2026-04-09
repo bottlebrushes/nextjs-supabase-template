@@ -1,0 +1,111 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "FILE=$(cat /dev/stdin | python3 -c \"import sys,json; print(json.load(sys.stdin).get('tool_input',{}).get('file_path',''))\" 2>/dev/null); case \"$FILE\" in */supabase/migrations/*) BASENAME=$(basename \"$FILE\"); if echo \"$BASENAME\" | grep -qE '^[0-9]{14}_.*\\.sql$'; then exit 0; else echo \"BLOCKED: Migration filename '$BASENAME' must use full 14-digit timestamp: YYYYMMDDHHMMSS_description.sql\"; exit 2; fi ;; *) exit 0 ;; esac",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Bash(*git commit*)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash .claude/hooks/check-migration-timestamps.sh",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash(*vercel env add*)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash .claude/hooks/check-vercel-env-printf.sh",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Bash(*gh pr create*)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash .claude/hooks/require-test-plan.sh",
+            "timeout": 5
+          },
+          {
+            "type": "agent",
+            "model": "claude-haiku-4-5-20251001",
+            "prompt": "You are a test results validator. Your job is to determine if genuine test execution has occurred.\n\nThe current git branch is obtained by running: git rev-parse --abbrev-ref HEAD\nThe test results file should be at: test-plans/<branch>-results.md\n\nRead that file. If it does not exist, respond:\n{\"ok\": false, \"reason\": \"BLOCKED: Test results not found at test-plans/<branch>-results.md. You must run /test via a subagent to execute the test plan before creating a PR. The subagent should execute the test scenarios in the test plan and write results to test-plans/<branch>-results.md.\"}\n\nIf the file exists, validate ALL of the following:\n1. It contains a date (indicates when testing occurred)\n2. It has at least 5 distinct test steps with specific, concrete results (not generic placeholders like 'test passed' — real results reference specific UI elements, page content, or behavior observed)\n3. It includes pass/fail status for each step\n4. It has an overall result that says PASS (not FAIL)\n5. It references specific pages, URLs, UI elements, or data values that demonstrate real interaction with the application\n\nIf any check fails, respond with {\"ok\": false, \"reason\": \"BLOCKED: Test results at test-plans/<branch>-results.md look incomplete or fabricated. <specific issue>. Run /test via a subagent with real browser testing against the local dev server, then retry.\"}\n\nIf all checks pass, respond: {\"ok\": true}",
+            "timeout": 30
+          },
+          {
+            "type": "agent",
+            "model": "claude-haiku-4-5-20251001",
+            "prompt": "You are a test review validator. Your job is to confirm that a review agent has analyzed the test results and produced a quality review.\n\nThe current git branch is obtained by running: git rev-parse --abbrev-ref HEAD\nThe test review file should be at: test-plans/<branch>-review.md\n\nRead that file. If it does not exist, respond:\n{\"ok\": false, \"reason\": \"BLOCKED: Test review not found at test-plans/<branch>-review.md. You must spawn a review subagent to: (1) read the test results at test-plans/<branch>-results.md, (2) verify nothing critical was skipped, (3) document any hiccups or flaky steps encountered during testing, (4) assess overall test coverage and quality, and (5) write the review to test-plans/<branch>-review.md with an explicit APPROVED or NEEDS_WORK verdict.\"}\n\nIf the file exists, validate ALL of the following:\n1. References specific test steps: The review must mention specific step descriptions or scenarios from the results file (proving it actually read the results, not just faked a review)\n2. Skipped/blocked analysis: Lists any tests that were skipped or blocked with explanations, OR explicitly states none were skipped\n3. Coverage gaps: Identifies untested paths or edge cases, OR explicitly confirms coverage is adequate\n4. Execution quality: Notes any hiccups, flaky steps, retries, or infrastructure issues, OR confirms execution was clean\n5. Verdict: Contains an explicit APPROVED or NEEDS_WORK verdict with rationale\n\nIf the verdict is NEEDS_WORK, respond:\n{\"ok\": false, \"reason\": \"BLOCKED: Test review verdict is NEEDS_WORK. Address the issues identified in test-plans/<branch>-review.md, re-run /test if needed, have the review subagent update the review, then retry.\"}\n\nIf any structural check fails, respond:\n{\"ok\": false, \"reason\": \"BLOCKED: Test review at test-plans/<branch>-review.md is incomplete. <specific issue>. Spawn a review subagent to produce a thorough review.\"}\n\nIf all checks pass and verdict is APPROVED, respond: {\"ok\": true}",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if git rev-parse --is-inside-work-tree >/dev/null 2>&1 && [ -n \"$(git status --porcelain)\" ]; then git add -u && git commit -m 'Auto-commit: save work in progress'; fi; if git rev-parse --is-inside-work-tree >/dev/null 2>&1 && [ \"$(git rev-parse --abbrev-ref HEAD)\" != 'staging' ] && [ \"$(git rev-parse --abbrev-ref HEAD)\" != 'main' ] && [ \"$(git rev-parse --abbrev-ref HEAD)\" != 'dev' ]; then git push -u origin HEAD 2>/dev/null || true; fi",
+            "timeout": 120
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash(*supabase db push*)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo 'REMINDER: Migration applied! You MUST update __SCHEMA_DOCS_PATH__ with the schema changes.'",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash(*apply-migrations*)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo 'REMINDER: Migration applied! You MUST update __SCHEMA_DOCS_PATH__ with the schema changes.'",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash(*supabase migration*)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo 'REMINDER: Migration applied! You MUST update __SCHEMA_DOCS_PATH__ with the schema changes.'",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash(*vercel env add*)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash .claude/hooks/verify-vercel-env-clean.sh",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

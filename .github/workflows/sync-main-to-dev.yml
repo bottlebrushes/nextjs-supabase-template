@@ -1,0 +1,57 @@
+name: Sync main → dev
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-main-to-dev
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Merge main into dev
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          git fetch origin dev
+          git checkout dev
+          if git merge main --no-edit; then
+            git push origin dev || {
+              # Another run may have pushed first — pull and retry once
+              git pull origin dev --no-edit
+              git push origin dev
+            }
+            echo "✅ main merged into dev successfully"
+          else
+            git merge --abort
+            BRANCH="sync/main-to-dev-$(echo ${{ github.sha }} | cut -c1-8)"
+            git checkout -b "$BRANCH"
+            git merge main --no-edit || true
+            git push origin "$BRANCH"
+            gh pr create \
+              --base dev \
+              --head "$BRANCH" \
+              --title "Sync: merge main into dev" \
+              --body "Auto-sync after deploy to main. Conflicts need manual resolution."
+            echo "⚠️ Conflicts detected — created PR for manual resolution"
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
